@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <title>另類交互播放器</title>
+    <style>
+        :root { --accent: #00d2ff; --bg: #121212; --card: #1e1e1e; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: white; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
+        .player-card { background: var(--card); padding: 30px; border-radius: 25px; width: 350px; box-shadow: 0 20px 50px rgba(0,0,0,0.8); border: 1px solid #333; }
+        
+        .status-box { background: #000; padding: 10px; border-radius: 10px; font-family: monospace; font-size: 13px; color: #00ff00; margin-bottom: 20px; border: 1px solid #444; }
+        .section { margin-bottom: 25px; text-align: left; }
+        label { font-size: 11px; color: #888; letter-spacing: 1px; margin-bottom: 8px; display: block; }
+
+        /* 連續控制 (原本是離散的) */
+        input[type="range"] { width: 100%; cursor: pointer; accent-color: var(--accent); }
+        
+        /* 離散控制 (原本是連續的) */
+        .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+        button { background: #333; color: white; border: 1px solid #444; padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: 0.2s; }
+        button:hover { background: var(--accent); color: black; }
+        
+        #unlockBtn { width: 100%; background: var(--accent); color: black; font-weight: bold; margin-bottom: 15px; border-radius: 10px; padding: 12px; }
+    </style>
+</head>
+<body>
+
+<div class="player-card">
+    <button id="unlockBtn">點擊此處啟動系統</button>
+    
+    <div id="status-msg" class="status-box">等待解鎖...</div>
+    
+    <audio id="myAudio" src="music.mp3" preload="auto"></audio>
+
+    <div class="section">
+        <label>播放強度 (拉至右側播放 / 左側暫停)</label>
+        <input type="range" id="playSlider" min="0" max="100" value="0">
+    </div>
+
+    <div class="section">
+        <label>時間推移 (往右快轉 / 往左倒轉)</label>
+        <input type="range" id="seekSlider" min="-100" max="100" value="0">
+    </div>
+
+    <div class="section">
+        <label>音量階層 (離散點擊)</label>
+        <div class="btn-group">
+            <button onclick="setVol(0)">靜音</button>
+            <button onclick="setVol(0.2)">20%</button>
+            <button onclick="setVol(0.5)">50%</button>
+            <button onclick="setVol(0.8)">80%</button>
+            <button onclick="setVol(1.0)">MAX</button>
+        </div>
+    </div>
+
+    <div class="section">
+        <label>進度快取 (1/4 跳轉)</label>
+        <div class="btn-group">
+            <button onclick="jumpTo(0)">START</button>
+            <button onclick="jumpTo(0.25)">25%</button>
+            <button onclick="jumpTo(0.5)">50%</button>
+            <button onclick="jumpTo(0.75)">75%</button>
+            <button onclick="jumpTo(0.99)">END</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    const audio = document.getElementById('myAudio');
+    const statusMsg = document.getElementById('status-msg');
+    const unlockBtn = document.getElementById('unlockBtn');
+    const playSlider = document.getElementById('playSlider');
+    const seekSlider = document.getElementById('seekSlider');
+
+    // --- 診斷與解鎖 ---
+    unlockBtn.onclick = () => {
+        audio.load(); // 強制觸發加載
+        unlockBtn.style.display = 'none';
+        statusMsg.textContent = "系統已啟動，請滑動播放。";
+    };
+
+    audio.onerror = () => {
+        statusMsg.textContent = "❌ 找不到 music.mp3";
+        statusMsg.style.color = "#ff4d4d";
+    };
+
+    audio.oncanplay = () => {
+        statusMsg.textContent = "✅ 檔案就緒 (已暫停)";
+    };
+
+    // --- 邏輯 1: 播放/暫停 (連續化) ---
+    playSlider.oninput = () => {
+        if (playSlider.value > 60) {
+            audio.play().catch(e => statusMsg.textContent = "請先點擊啟動按鈕");
+            statusMsg.textContent = "▶ 正在播放 (強度: " + playSlider.value + ")";
+        } else {
+            audio.pause();
+            statusMsg.textContent = "⏸ 已暫停 (強度低)";
+        }
+    };
+
+    // --- 邏輯 2: 快轉/倒轉 (連續化) ---
+    // 這是一個「彈簧」設計：拉開後放手，會根據拉開的距離決定跳轉的時間
+    seekSlider.onchange = () => {
+        const seconds = parseInt(seekSlider.value) / 5; // 最高跳轉 20 秒
+        audio.currentTime += seconds;
+        statusMsg.textContent = (seconds > 0 ? "⏩ 快轉 " : "⏪ 倒轉 ") + Math.abs(seconds).toFixed(1) + "s";
+        seekSlider.value = 0; // 自動彈回中心
+    };
+
+    // --- 邏輯 3: 音量 (離散化) ---
+    function setVol(v) {
+        audio.volume = v;
+        statusMsg.textContent = "🔈 音量設定為: " + (v * 100) + "%";
+    }
+
+    // --- 邏輯 4: 進度 (離散化) ---
+    function jumpTo(p) {
+        if (!isNaN(audio.duration)) {
+            audio.currentTime = audio.duration * p;
+            statusMsg.textContent = "📍 跳轉至進度: " + (p * 100) + "%";
+        } else {
+            statusMsg.textContent = "⚠️ 尚未讀取總時長";
+        }
+    }
+
+    // 更新時間顯示
+    audio.ontimeupdate = () => {
+        if (!audio.paused) {
+            const cur = Math.floor(audio.currentTime);
+            const dur = Math.floor(audio.duration || 0);
+            statusMsg.textContent = `▶ 播放中 [${cur}s / ${dur}s]`;
+        }
+    };
+</script>
+
+</body>
+</html>
